@@ -8,6 +8,9 @@ from datetime import datetime
 import os
 from dotenv import load_dotenv
 
+# Set OpenCV environment variable for camera authorization on macOS
+os.environ['OPENCV_AVFOUNDATION_SKIP_AUTH'] = '1'
+
 from webcam_handler import WebcamHandler
 from chatgpt_client import ChatGPTClient
 from config import Config
@@ -26,7 +29,12 @@ def main():
     
     # Initialize components
     config = Config()
-    webcam_handler = WebcamHandler()
+    
+    # Store webcam handler in session state to persist across reruns
+    if 'webcam_handler' not in st.session_state:
+        st.session_state.webcam_handler = WebcamHandler()
+    webcam_handler = st.session_state.webcam_handler
+    
     chatgpt_client = ChatGPTClient(config.openai_api_key)
     
     # Sidebar for settings
@@ -53,6 +61,10 @@ def main():
     with col1:
         st.header("📷 Live Feed")
         
+        # Camera authorization info
+        if not st.session_state.get('camera_active', False):
+            st.info("💡 If prompted, please allow camera access in your browser and/or system settings.")
+        
         # Webcam feed placeholder
         video_placeholder = st.empty()
         
@@ -64,9 +76,9 @@ def main():
         
         with col_btn2:
             if st.session_state.get('camera_active', False):
-                st.write("Camera is running")
+                st.success("🟢 Camera Active")
             else:
-                st.write("Camera is stopped")
+                st.write("⚪ Camera Stopped")
         
         with col_btn3:
             stop_btn = st.button("Stop Camera")
@@ -101,30 +113,26 @@ def main():
         st.session_state.camera_active = False
         st.info("Camera stopped")
     
-    # Main camera loop - use auto-refresh for live feed
+    # Main camera loop
     if st.session_state.camera_active:
-        # Create a placeholder for the live feed that auto-refreshes
-        if 'refresh_counter' not in st.session_state:
-            st.session_state.refresh_counter = 0
-        
         frame = webcam_handler.get_frame()
         
         if frame is not None:
             # Display frame
-            video_placeholder.image(frame, channels="BGR", use_column_width=True)
-            
-            # Auto-refresh every second
-            if st.session_state.refresh_counter % 30 == 0:  # Refresh every 30 frames
-                st.rerun()
-            st.session_state.refresh_counter += 1
+            video_placeholder.image(frame, channels="BGR", use_container_width=True)
+        else:
+            # Camera connection lost
+            st.session_state.camera_active = False
+            st.error("❌ Camera connection lost. Please restart the camera.")
         
         # Capture button (always enabled when camera is active)
         if st.button("📸 Capture & Analyze", type="secondary", use_container_width=True):
-            if frame is not None:
-                st.session_state.captured_image = frame.copy()
+            current_frame = webcam_handler.get_frame()
+            if current_frame is not None:
+                st.session_state.captured_image = current_frame.copy()
                 
                 # Convert frame for analysis
-                pil_image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                pil_image = Image.fromarray(cv2.cvtColor(current_frame, cv2.COLOR_BGR2RGB))
                 
                 # Analyze with ChatGPT
                 with st.spinner("🤖 Analyzing image..."):
@@ -142,6 +150,8 @@ def main():
                         
                     except Exception as e:
                         st.error(f"❌ Analysis failed: {str(e)}")
+            else:
+                st.error("❌ No frame available for capture")
     
     # Display captured image and analysis
     if st.session_state.captured_image is not None:
@@ -149,7 +159,7 @@ def main():
             st.session_state.captured_image, 
             channels="BGR", 
             caption="Last Captured Image",
-            use_column_width=True
+            use_container_width=True
         )
     
     # Display analysis results

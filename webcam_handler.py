@@ -11,6 +11,10 @@ class WebcamHandler:
     def start_camera(self, camera_index=0):
         """Start the camera with given index"""
         try:
+            # Stop any existing camera first
+            if self.cap is not None:
+                self.cap.release()
+            
             self.cap = cv2.VideoCapture(camera_index)
             
             # Set camera properties for better performance
@@ -19,13 +23,25 @@ class WebcamHandler:
             self.cap.set(cv2.CAP_PROP_FPS, 30)
             
             if not self.cap.isOpened():
+                st.error(f"Failed to open camera {camera_index}")
+                return False
+            
+            # Test if camera actually works by reading a frame
+            ret, test_frame = self.cap.read()
+            if not ret or test_frame is None:
+                st.error(f"Camera {camera_index} opened but cannot read frames")
+                self.cap.release()
                 return False
             
             self.is_active = True
+            st.success(f"✅ Camera {camera_index} started successfully!")
             return True
             
         except Exception as e:
             st.error(f"Error starting camera: {str(e)}")
+            if self.cap is not None:
+                self.cap.release()
+            self.is_active = False
             return False
     
     def stop_camera(self):
@@ -40,14 +56,22 @@ class WebcamHandler:
         if not self.is_active or self.cap is None:
             return None
         
-        ret, frame = self.cap.read()
-        if not ret:
+        try:
+            ret, frame = self.cap.read()
+            if not ret or frame is None:
+                # Camera connection lost
+                self.is_active = False
+                return None
+            
+            # Flip frame horizontally for mirror effect
+            frame = cv2.flip(frame, 1)
+            
+            return frame
+            
+        except Exception as e:
+            st.error(f"Error reading frame: {str(e)}")
+            self.is_active = False
             return None
-        
-        # Flip frame horizontally for mirror effect
-        frame = cv2.flip(frame, 1)
-        
-        return frame
     
     def capture_snapshot(self):
         """Capture a snapshot and return as PIL Image"""
